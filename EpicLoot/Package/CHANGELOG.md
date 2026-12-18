@@ -1,6 +1,8 @@
 **0.16.3**
 * Fixes log warnings about the shardstone's icon and the enchanting table
 * The Quick Configure panel now follows the game's GUI scale in a world, so it is no longer tiny on high resolution screens.
+* Improves tooltip compatibility with other mods.
+* Fixes a freeze/crash caused by mod interactions with Interconnected repeatedly calling skill or item checks.
 
 **0.16.2**
 * Normalizes sounds for the various loot drops, prevents excessive stacking of loot sounds for many drops happening at once

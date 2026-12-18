@@ -2,7 +2,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="..\..\Paths.props" />
   <PropertyGroup>
-    <!-- The one project here that compiles clean against the vanilla assemblies as shipped:
+    <!-- Like EpicLootAPI, this compiles clean against the vanilla assemblies as shipped:
          it is a pure API shim and touches no non-public Valheim members. Skip the
          publicizer rather than take the dependency for nothing. -->
     <PublicizeGameAssemblies>false</PublicizeGameAssemblies>

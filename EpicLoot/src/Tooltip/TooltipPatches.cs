@@ -65,6 +65,14 @@ public static class TooltipPatches
         typeof(ItemDrop.ItemData), typeof(int), typeof(bool), typeof(float), typeof(int), typeof(bool))]
     public static class ItemData_GetTooltip_Patch
     {
+        /// <summary>
+        /// The item vanilla is building the text of without its set lines, because the postfix adds Epic Loot's
+        /// set section in their place. Taking the lines out afterwards also took every line other mods and
+        /// vanilla (full adrenaline) put after them. A nested call for m_appendToolTip comes after vanilla's set
+        /// lines, so it may overwrite this.
+        /// </summary>
+        internal static ItemDrop.ItemData SetLinesHiddenFor;
+
         // The data is gathered here for every item, magic or not, and handed to the postfix: the postfix adds
         // the material line and the set section of items Epic Loot does not draw itself, crafting previews
         // included.
@@ -73,15 +81,22 @@ public static class TooltipPatches
             out ItemTooltipData __state)
         {
             __state = null;
+            SetLinesHiddenFor = null;
             if (!ItemTooltip.DrawsText || item == null)
             {
                 return true;
             }
 
             // A gather that fails is caught, and cached as a miss, in GetData; only the drawing is guarded here.
+            // The gather reads vanilla's set text itself, so the set lines are only hidden after it.
             __state = ItemTooltip.GetData(item, qualityLevel, MagicItem.ShowEffectDetails);
             if (ItemTooltip.Disabled || crafting || __state == null || !__state.IsMagic)
             {
+                if (__state != null && !__state.IsMagic && __state.Sets.Count > 0 && item.IsSetItem())
+                {
+                    SetLinesHiddenFor = item;
+                }
+
                 return true;
             }
 
@@ -117,6 +132,29 @@ public static class TooltipPatches
             {
                 ItemTooltip.LogFailure(item, e);
             }
+        }
+
+        [UsedImplicitly]
+        private static void Finalizer()
+        {
+            SetLinesHiddenFor = null;
+        }
+    }
+
+    // Vanilla writes its set lines only when this returns text, and calls it from nowhere but GetTooltip.
+    [HarmonyPatch(typeof(ItemDrop.ItemData), nameof(ItemDrop.ItemData.GetSetStatusEffectTooltip))]
+    public static class ItemData_GetSetStatusEffectTooltip_Patch
+    {
+        [UsedImplicitly]
+        private static bool Prefix(ItemDrop.ItemData __instance, ref string __result)
+        {
+            if (__instance == null || __instance != ItemData_GetTooltip_Patch.SetLinesHiddenFor)
+            {
+                return true;
+            }
+
+            __result = "";
+            return false;
         }
     }
 }

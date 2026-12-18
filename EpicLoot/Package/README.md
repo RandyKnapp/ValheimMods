@@ -36,9 +36,9 @@ required. It covers registering new content (magic effects, uniques, abilities, 
 hooking into behaviour: contributing items from your own containers or equipment slots, vetoing sacrifices,
 subscribing to enchant/socket/loot events, and generating magic items.
 
-See [docs/API.md](docs/API.md) for the reference and a migration table from the internals mods patch today.
-The [`EpicLootAPI`](../EpicLootAPI/EpicLootAPI/README.md) shim gives you typed wrappers you can bundle into
-your plugin with ILRepack.
+See [docs/API.md](https://github.com/RandyKnapp/ValheimMods/blob/main/EpicLoot/docs/API.md) for the reference and a migration table from the internals mods patch today.
+The [`EpicLootAPI`](https://github.com/RandyKnapp/ValheimMods/blob/main/EpicLootAPI/EpicLootAPI/README.md) shim gives you typed wrappers whose source files you
+copy into your plugin, or a DLL you can bundle with ILRepack.
 
 ### AI Policy
 <!--

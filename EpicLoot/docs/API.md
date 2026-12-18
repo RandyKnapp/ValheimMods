@@ -8,7 +8,7 @@ There are two layers, and you can use either:
 | | What it is | When to use it |
 |---|---|---|
 | **`EpicLoot.API`** | A `static partial class` in `EpicLoot.dll`. The actual ABI. | You are comfortable with `Type.GetType("EpicLoot.API, EpicLoot")` and reflection, or you already have your own glue. |
-| **`EpicLootAPI.dll`** | A small shim that wraps every endpoint in typed methods and does the reflection for you. Bundle it with ILRepack. | Almost always. See [the shim README](../../EpicLootAPI/EpicLootAPI/README.md) for the ILRepack target. |
+| **`EpicLootAPI`** | A small shim that wraps every endpoint in typed methods and does the reflection for you. Copy its source files into your plugin, or bundle `EpicLootAPI.dll` with ILRepack. | Almost always. [Download it](https://github.com/RandyKnapp/ValheimMods/releases/tag/EpicLootAPI-latest); see [the shim README](../../EpicLootAPI/EpicLootAPI/README.md#installation) for both ways. |
 
 Epic Loot's plugin GUID is `randyknapp.mods.epicloot`. Declare it as a soft dependency:
 
@@ -44,14 +44,15 @@ API.GetPluginVersion()    // "0.13.0"
 API.GetPluginId()         // "randyknapp.mods.epicloot"
 API.HasEndpoint(name)     // feature probe for a specific method
 API.GetEndpointNames()    // every public endpoint, for diagnostics
+API.SetVerboseLogging(on) // also log routine registrations and reloads; failures are always logged
 ```
 
 `ApiVersion` is bumped on every additive change and is independent of the plugin version. If you rely on
-something newer than the oldest Epic Loot you support, gate it on `HasEndpoint`. Through the shim, a
-missing endpoint logs a warning and no-ops rather than throwing.
+something newer than the oldest Epic Loot you support, gate it on `HasEndpoint`. Through the shim,
+calling a missing endpoint does nothing rather than throwing.
 
 Epic Loot runs `NetworkCompatibility(EveryoneMustHaveMod, VersionStrictness.Patch)` — every client and the
-server must run the same patch version. The shim is not subject to that; bundle whichever version you
+server must run the same patch version. The shim is not subject to that; ship whichever version you
 built against.
 
 ---
@@ -100,6 +101,8 @@ int    GetRarityCount();
 string GetRarityColorByIndex(int rarity);          // "#AA55FF"
 string GetRarityDisplayNameByIndex(int rarity);    // "$mod_epicloot_Epic"
 string GetItemRarityColor(ItemDrop.ItemData item); // the colour this item's name is drawn in
+string GetItemDisplayName(ItemDrop.ItemData item); // the magic name, or the vanilla one; not localized
+string GetItemDecoratedName(ItemDrop.ItemData item, string colorOverride = null);   // the same in a colour tag
 string GetSetItemColor();                          // the colour of set pieces and set lines (API 3)
 bool   IsEpicLootItem(ItemDrop.ItemData item);
 bool   IsShardStone(ItemDrop.ItemData item);
@@ -109,9 +112,10 @@ bool   IsUnidentified(ItemDrop.ItemData item);
 bool   CanBeMagicItem(ItemDrop.ItemData item);
 bool   ItemHasMagicEffect(ItemDrop.ItemData item, string effectType, bool includeSocketed);
 List<string> GetAllMagicEffectTypes();
+string GetMagicItemEffectDefinition(string type);                 // its magiceffects.json entry, "" if there is none
 string GetEnchantCostsJson(ItemDrop.ItemData item, int rarity);   // [{ "Item": prefab, "Amount": n }]
 string GetSacrificeProductsJson(ItemDrop.ItemData item);
-string GetMagicItemJson(ItemDrop.ItemData item);
+string GetMagicItemJson(ItemDrop.ItemData itemData);
 ```
 
 `IsUnidentified` matters: an unidentified item reports `true` from `IsMagicItem`, but its effects are not
@@ -128,6 +132,59 @@ if (item.IsMagicItem() && item.TryGetRarity(out ItemRarity rarity))
 {
     string colour = EpicLoot.GetRarityColor(rarity);
 }
+```
+
+---
+
+## Active effects
+
+What a player's enchantments add up to: worn gear, shards and runestones in its sockets, gear from equipment
+providers, and set bonuses.
+
+```csharp
+// The player's total, optionally leaving out one worn item
+float GetTotalPlayerActiveMagicEffectValue(Player player, string effectType, float scale,
+                                           ItemDrop.ItemData ignoreThisItem = null);
+bool  PlayerHasActiveMagicEffect(Player player, string effectType, ref float effectValue, float scale = 1f,
+                                 ItemDrop.ItemData ignoreThisItem = null);
+
+// The player's total while attacking with this weapon
+float GetTotalActiveMagicEffectValueForWeapon(Player player, ItemDrop.ItemData item, string effectType, float scale);
+bool  HasActiveMagicEffectOnWeapon(Player player, ItemDrop.ItemData item, string effectType, ref float effectValue);
+
+// The player's total, or with a null player the item's own value
+float GetTotalActiveMagicEffectValue(Player player, ItemDrop.ItemData item, string effectType, float scale);
+bool  HasActiveMagicEffect(Player player, string effectType, ItemDrop.ItemData item, ref float effectValue);
+
+// Set bonuses only
+float GetTotalActiveSetEffectValue(Player player, string effectType, float scale);
+
+// Every active effect, or only those of one type: one { "EffectType", "EffectValue" } JSON string each
+List<string> GetAllActiveMagicEffects(Player player, string effectType = null);
+List<string> GetAllActiveSetMagicEffects(Player player, string effectType = null);      // set bonuses only
+
+// Uniques and sets
+bool  HasLegendaryItem(Player player, string legendaryItemID);
+bool  HasLegendarySet(Player player, string legendarySetID, ref int count);             // the whole set
+```
+
+- `scale` multiplies the result. Percentage effects store 16 for 16%, so pass `0.01f` to get a fraction.
+- Ask on the machine of the player you are asking about. Other players' gear is not known there, so their
+  totals come back as 0.
+- For a weapon, the other weapon held is left out. A weapon that is not equipped counts in place of the ones
+  held now. With a null player you get the weapon's own value.
+- With a player, the `Has...` calls are true when the total is not 0. With a null player they are true when the
+  item has the effect, even one worth 0. Before Epic Loot 0.16.3, `HasActiveMagicEffect` with a null player always
+  set the value to 0.
+- Totals are cached, so they are cheap to read every frame. The two `GetAll...` lists are built on every call.
+- Through reflection, pass every argument, including the optional ones.
+
+Through the shim:
+
+```csharp
+float bonus = player.GetTotalActiveMagicEffectValue(EffectType.ModifyAttackSpeed, 0.01f);
+
+if (EpicLoot.HasActiveMagicEffectOnWeapon(player, weapon, "MyEffect", out float value)) { /* ... */ }
 ```
 
 ---
@@ -206,6 +263,8 @@ you, so returning everything is fine.
 
 ```csharp
 API.RegisterEquipmentProvider("my.plugin.guid", player => MyExtraSlots(player));
+
+API.UnregisterEquipmentProvider("my.plugin.guid");
 ```
 
 Contributed items also get their equip effect visuals — the auras and particle effects worn on the
@@ -231,6 +290,8 @@ from the Sacrifice tab.
 
 ```csharp
 API.RegisterSacrificeFilter("my.plugin.guid", item => !IsInMyQuickSlot(item));
+
+API.UnregisterSacrificeFilter("my.plugin.guid");
 ```
 
 Called for every item the tab evaluates, so keep it cheap.
@@ -246,6 +307,8 @@ recognised without registering.
 
 ```csharp
 API.RegisterItemContainer("my.plugin.guid", item => IsMyQuiver(item));
+
+API.UnregisterItemContainer("my.plugin.guid");
 ```
 
 If your own `InventoryGui.Update` prefix opens the container, and it can run before Epic Loot's, leave the
@@ -285,6 +348,16 @@ API.ApplyMagicItemBackground(element.m_go, element.m_equiped, item, inventoryGri
 - `inventoryGrid: true` also draws the rune marker of a set piece or unique and the unique item effects; `false` is the hotbar treatment.
 - Child images are created the first time a slot actually needs one, so it is safe to call every frame
   and calling it for empty slots costs nothing.
+
+That call expects an inventory slot's layout. For an item icon anywhere else (a recipe row, a list of your own),
+pass the object holding the icon's `Image`:
+
+```csharp
+API.ApplyMagicItemBackgroundToIcon(iconObject, item);
+```
+
+The background is added behind the icon, at the icon's size, so the icon needs a parent object. Pass `null` for
+`item` to hide it. It is also safe to call every frame.
 
 ---
 
@@ -411,8 +484,15 @@ API.AddLootGeneratedListener(item => { /* ... */ });
 API.AddBountyCompletedListener((player, monsterId) => { /* ... */ });
 API.AddAdventureDataChangedListener(() => { /* ... */ });          // API 2, see Bounties below
 API.AddBountyTargetSlainListener(json => { /* ... */ });          // API 2, see Bounties below
-// plus a matching Remove* for each
+
+API.RemoveMagicItemChangedListener(listener);
+API.RemoveLootGeneratedListener(listener);
+API.RemoveBountyCompletedListener(listener);
+API.RemoveAdventureDataChangedListener(listener);
+API.RemoveBountyTargetSlainListener(listener);
 ```
+
+Keep the delegate you added and pass that same one to remove it; a second, identical lambda removes nothing.
 
 `OnMagicItemChanged` fires on **every** magic-data write, with a reason token from `API.ChangeReason`:
 
@@ -424,6 +504,7 @@ API.AddBountyTargetSlainListener(json => { /* ... */ });          // API 2, see 
 | `Rune` | Rune extract, rune enhance, and the item reduction that follows an extract |
 | `Temper` | A tempering success or failure |
 | `Socket` / `Unsocket` | Adding or removing a shard/runestone |
+| `AddSocket` | A chisel adding shard slots to an item |
 | `LootRoll` | A magic item rolled as loot, including via `TryMakeMagicItem` |
 | `Transfer` | Magic effects carried onto a crafted item |
 | `Create` | A new item made by `CreateMagicItem` (API 4), before it is in any inventory |
@@ -670,6 +751,31 @@ API.AddCreatureLootFilter(creature => !MyArena.IsArenaSpawn(creature));
 The older half of the API — adding magic effects, abilities, uniques and sets, material conversions,
 sacrifices, bounty targets, secret stash items and treasure maps — is unchanged and documented with worked
 examples in [the shim README](../../EpicLootAPI/EpicLootAPI/README.md).
+
+Each takes one entry as JSON, in the shape of Epic Loot's own config file:
+
+| Add | Change later | JSON is an entry of |
+|---|---|---|
+| `AddMagicEffect(json)` | `UpdateMagicEffect(key, json)` | `magiceffects.json` |
+| `AddAbility(json)` | `UpdateAbility(key, json)` | `abilities.json` |
+| `RegisterProxyAbility(json, delegates)` | `UpdateProxyAbility(key, json, delegates)` | `abilities.json` |
+| `AddLegendaryItem(type, json)` | `UpdateLegendaryItem(key, json)` | `legendaries.json`, a unique or set piece |
+| `AddLegendarySet(type, json)` | `UpdateLegendarySet(key, json)` | `legendaries.json`, a set |
+| `AddMaterialConversion(json)` | `UpdateMaterialConversion(key, json)` | `materialconversions.json` |
+| `AddSacrifice(json)` | `UpdateSacrifice(key, json)` | `enchantcosts.json`, `DisenchantProducts` |
+| `AddBountyTarget(json)` | `UpdateBountyTarget(key, json)` | `adventuredata.json`, `Bounties.Targets` |
+| `AddSecretStashItem(type, json)` | `UpdateSecretStashItem(key, json)` | `adventuredata.json`, the trader list named by `type` |
+| `AddTreasureMap(json)` | `UpdateTreasureMap(key, json)` | `adventuredata.json`, `TreasureMap.BiomeInfo` |
+
+- `Add...` and `RegisterProxyAbility` return a key for the matching `Update...`, or null if the entry was not added.
+- `Update...` returns false for an unknown key or bad JSON. Send the whole entry, not only what changed: a number
+  or switch you leave out goes back to its default.
+- An ability whose `ID` already exists is refused. A magic effect whose `Type` already exists replaces the old one.
+- For uniques and sets, `type` is a rarity name (see [Loot generation](#loot-generation)). For
+  `AddSecretStashItem` it is `Materials`, `RandomItems`, `OtherItems`, `Gamble` or `Sale`.
+
+`RegisterAsset(name, asset)` gives a sprite, prefab or texture of yours a name that these entries can use, such as
+an ability's `IconAsset`. It returns false if the name is taken.
 
 **Recipes are deprecated.** `AddRecipe`, `AddRecipes` and `UpdateRecipes` (and the shim's `CustomRecipe`)
 are marked `[Obsolete]`: Epic Loot removed `recipes.json` in 0.13.0 and no longer ships a recipe config,

@@ -7,14 +7,14 @@ Two things live here:
 
 - **Extending Epic Loot with new content** — magic effects, unique items and sets, abilities,
   material conversions, sacrifices, bounties. That is what most of this README covers.
-  (Recipes are deprecated — see [Example Recipe](#example-recipe--deprecated).)
+  (Recipes are deprecated — see [Example Recipe](#example-recipe).)
 - **Integrating with Epic Loot's behaviour** — inventory and equipment providers, sacrifice filters,
   lifecycle events, queries, and loot generation. Summarized under
   [Integration hooks](#integration-hooks) below; full reference in
   [EpicLoot/docs/API.md](../../EpicLoot/docs/API.md).
 
-Everything is reflection-bound against `EpicLoot.API`, so a missing Epic Loot means a logged warning and a
-no-op, not a crash. Check before you start:
+Everything is reflection-bound against `EpicLoot.API`, so without Epic Loot every call does
+nothing instead of crashing. Check before you start:
 
 ```csharp
 if (!EpicLootAPI.EpicLoot.IsLoaded()) return;   // Epic Loot absent or too old
@@ -24,11 +24,34 @@ if (!EpicLootAPI.EpicLoot.IsLoaded()) return;   // Epic Loot absent or too old
 
 ## Installation
 
-You can use the API in one of two ways:
+Everything is in the [`EpicLootAPI-latest` release](https://github.com/RandyKnapp/ValheimMods/releases/tag/EpicLootAPI-latest).
+It is replaced every time the API changes, so its links always give you the newest build. Changes not merged there
+yet are in the [same release of the development fork](https://github.com/MidnightsFX/Randy_Vapok_ValheimMods/releases/tag/EpicLootAPI-latest).
 
-### 1. Bundle as DLL
+The API has no release number of its own. The release and the DLL's file version state the Epic Loot API version
+it was written for (`EpicLoot.GetApiVersion()` in game). On an Epic Loot with an older one, calls it does not have
+yet do nothing.
 
-Include `EpicLootAPI.dll` into your project and bundle it into your plugin using [ILRepack](https://github.com/ravibpatel/ILRepack.Lib.MSBuild.Task).
+You can use the API in one of two ways. Either way it needs Newtonsoft.Json in game, even when Epic Loot is not
+installed, so add `ValheimModding-JsonDotNET` to your mod's dependencies.
+
+### 1. Source Files (recommended)
+
+Copy the `src/` folder from [`EpicLootAPI.zip`](https://github.com/RandyKnapp/ValheimMods/releases/download/EpicLootAPI-latest/EpicLootAPI.zip)
+into your plugin project. Do not modify the provided methods; to update, replace the whole folder.
+
+Your project needs:
+
+- C# 10 or later with nullable annotations: `<LangVersion>10.0</LangVersion>` and `<Nullable>annotations</Nullable>`
+  (or `enable`).
+- References to `assembly_valheim`, `UnityEngine.CoreModule` and `Newtonsoft.Json` 13. The game assemblies do not
+  have to be publicized.
+
+### 2. Bundle as DLL
+
+Include [`EpicLootAPI.dll`](https://github.com/RandyKnapp/ValheimMods/releases/download/EpicLootAPI-latest/EpicLootAPI.dll) in your project and bundle it into
+your plugin using [ILRepack](https://github.com/ravibpatel/ILRepack.Lib.MSBuild.Task).
+[`EpicLootAPI.xml`](https://github.com/RandyKnapp/ValheimMods/releases/download/EpicLootAPI-latest/EpicLootAPI.xml) beside it gives you the documentation in your editor.
 
 **Example `ILRepack.targets`:**
 ```xml
@@ -47,14 +70,10 @@ Include `EpicLootAPI.dll` into your project and bundle it into your plugin using
     </Target>
 </Project>
 ```
-### 2. Source Files
-
-Copy the contents of `src/` into your plugin project.
-Do not modify the provided methods.
 
 ### Using API
 
-- New effects, sets etc must all be registered to Epicloot
+- New effects, sets etc must all be registered to Epicloot: create them, then call `EpicLoot.RegisterAll()`
 
 ---
 
@@ -146,8 +165,8 @@ EpicLoot.AddBountyCompletedListener((player, monsterId) => { /* ... */ });
 ```
 
 `OnMagicItemChanged` fires on every magic-data write. Reason tokens: `Enchant`, `Augment`, `Disenchant`,
-`Rune`, `Temper`, `Socket`, `Unsocket`, `LootRoll`, `Transfer`, and `Unspecified` for writes with no
-dedicated call site. Item loading does not raise anything.
+`Rune`, `Temper`, `Socket`, `Unsocket`, `AddSocket`, `LootRoll`, `Transfer`, `Create`, and `Unspecified` for
+writes with no dedicated call site. Item loading does not raise anything.
 
 ### Item tooltip — read it, change it, or draw your own
 `GetTooltipData` returns everything Epic Loot adds to an item's tooltip: title and rarity, the stat lines
@@ -378,7 +397,7 @@ DragonHelmet.GuaranteedEffectCount = 6;
 Best to use simple ability if you are only looking to trigger status effect using hotkey
 ```c#
 SE_Stats SE_DragonForm = ScriptableObject.CreateInstance<SE_Stats>();
-SE_DragonForm.name = "SE_DragonForm"
+SE_DragonForm.name = "SE_DragonForm";
 // make sure to register your Status Effect into ObjectDB
 AbilityDefinition DragonAbility = new AbilityDefinition("DragonForm", "gdkingheart", 100f, "SE_DragonForm");
 DragonAbility.IconAsset = "MyIconName";

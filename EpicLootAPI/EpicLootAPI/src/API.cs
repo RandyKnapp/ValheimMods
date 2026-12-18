@@ -158,7 +158,7 @@ public static partial class EpicLoot {
     /// <param name="scale"></param>
     /// <returns>
     /// Player null → returns item effect values,
-    /// Player provided → returns effect value without item
+    /// Player provided → returns player effect values while attacking with item, leaving out the other held weapon
     /// </returns>
     [PublicAPI]
     public static float GetTotalActiveMagicEffectValueForWeapon(Player player, ItemDrop.ItemData item,
@@ -184,13 +184,10 @@ public static partial class EpicLoot {
         return output;
     }
 
-    /// <summary>
-    /// ⚠️ Currently hard-coded to ModifyArmor, 
-    /// </summary>
     /// <param name="player"></param>
     /// <param name="effectType"><see cref="EffectType"/></param>
     /// <param name="scale"></param>
-    /// <returns>total effect on set</returns>
+    /// <returns>total value of the effect from the player's active set bonuses</returns>
     [PublicAPI]
     public static float GetTotalActiveSetEffectValue(Player player, string effectType, float scale = 1.0f) {
         object[] result = API_GetTotalActiveSetEffectValue.Invoke(player, effectType, scale);

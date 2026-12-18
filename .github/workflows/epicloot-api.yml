@@ -1,0 +1,124 @@
+name: EpicLoot API
+
+# Builds EpicLootAPI.dll whenever the API changes. On main the build also replaces the EpicLootAPI-latest
+# release of whichever repository it runs in, so the download URLs never change.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'EpicLootAPI/**'
+      - 'EpicLoot/API/Version.cs'
+      - '.github/workflows/epicloot-api.yml'
+  pull_request:
+    paths:
+      - 'EpicLootAPI/**'
+      - 'EpicLoot/API/Version.cs'
+      - '.github/workflows/epicloot-api.yml'
+  workflow_dispatch:
+
+# Never cancelled: a run stopped halfway through publishing would leave no release up.
+concurrency:
+  group: epicloot-api-${{ github.ref }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      api-version: ${{ steps.build.outputs.api-version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            EpicLoot/API
+            EpicLootAPI
+            Libs
+
+      # The API compiles against assembly_valheim and UnityEngine. The dedicated server has both and, unlike
+      # the game, downloads without a Steam account.
+      - name: Download the Valheim dedicated server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends lib32gcc-s1
+          mkdir "$RUNNER_TEMP/steamcmd"
+          curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -xz -C "$RUNNER_TEMP/steamcmd"
+          # A fresh steamcmd sometimes fails its first install.
+          for attempt in 1 2 3; do
+            "$RUNNER_TEMP/steamcmd/steamcmd.sh" +@ShutdownOnFailedCommand 1 +@NoPromptForPassword 1 \
+              +force_install_dir "$RUNNER_TEMP/valheim" +login anonymous \
+              +app_info_update 1 +app_update 896660 +quit && break
+          done
+          test -f "$RUNNER_TEMP/valheim/valheim_server_Data/Managed/assembly_valheim.dll"
+
+      - name: Build
+        id: build
+        working-directory: EpicLootAPI/EpicLootAPI
+        run: |
+          dotnet build EpicLootAPI.csproj -c Release -p:GamePathManaged="$RUNNER_TEMP/valheim/valheim_server_Data/Managed/"
+          echo "api-version=$(dotnet msbuild EpicLootAPI.csproj -getProperty:EpicLootApiVersion)" >> "$GITHUB_OUTPUT"
+
+      - name: Package
+        working-directory: EpicLootAPI/EpicLootAPI
+        run: |
+          mkdir "$RUNNER_TEMP/release"
+          cp bin/Release/EpicLootAPI.dll bin/Release/EpicLootAPI.xml "$RUNNER_TEMP/release"
+          zip -r "$RUNNER_TEMP/release/EpicLootAPI.zip" README.md CHANGELOG.md src
+          zip -j "$RUNNER_TEMP/release/EpicLootAPI.zip" bin/Release/EpicLootAPI.dll bin/Release/EpicLootAPI.xml
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: EpicLootAPI
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: EpicLootAPI-latest
+      API_VERSION: ${{ needs.build.outputs.api-version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: EpicLootAPI
+          path: release
+
+      - name: Replace the release
+        run: |
+          docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA"
+          cat > notes.md <<EOF
+          **Compatible with Epic Loot API version $API_VERSION.** On an Epic Loot with an older API version, calls it does not have yet do nothing.
+
+          - \`EpicLootAPI.zip\` (recommended) has the source files to copy into your plugin.
+          - \`EpicLootAPI.dll\` is only for bundling the API with ILRepack instead, and \`EpicLootAPI.xml\` its documentation for your editor. Both are in the zip too.
+
+          [How to use it]($docs/EpicLootAPI/EpicLootAPI/README.md) · [Changes]($docs/EpicLootAPI/EpicLootAPI/CHANGELOG.md) · [API reference]($docs/EpicLoot/docs/API.md)
+
+          This release is replaced every time the API changes. Built from $GITHUB_SHA.
+          EOF
+
+          # The tag is moved, not deleted and made again: a release created right after its tag was deleted can
+          # be left as a draft.
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" --silent 2>/dev/null; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true --silent
+          else
+            gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent
+          fi
+
+          # A new release rather than an edited one, which would keep the date of the first.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" release/* --verify-tag --latest=false \
+            --title "Epic Loot API (version $API_VERSION)" --notes-file notes.md

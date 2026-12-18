@@ -55,15 +55,17 @@ namespace EpicLoot.MagicItemEffects
                 return 0;
             }
 
-            float percent = player.GetTotalActiveMagicEffectValue(MagicEffectType.Interconnected);
-            if (percent <= 0f || HeldSkill(player) != skillType)
-            {
-                return 0;
-            }
-
+            // The guard covers the held weapon read too: a mod's GetCurrentWeapon patch may read a skill factor
+            // (AllTheBases scales unarmed damage by the Unarmed factor), which would land back here without end.
             _computing = true;
             try
             {
+                float percent = player.GetTotalActiveMagicEffectValue(MagicEffectType.Interconnected);
+                if (percent <= 0f || HeldSkill(player) != skillType)
+                {
+                    return 0;
+                }
+
                 float best = 0f;
                 foreach (var partner in partners)
                 {

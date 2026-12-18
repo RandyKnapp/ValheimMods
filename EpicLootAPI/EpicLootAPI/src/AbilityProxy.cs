@@ -231,7 +231,7 @@ public class Proxy
             return;
         }
 
-        Player.m_nview.GetZDO().Set(CooldownEndKey, cooldownEndTime);
+        GetPlayerZDO().Set(CooldownEndKey, cooldownEndTime);
     }
 
     public virtual float GetCooldownEndTime()
@@ -241,13 +241,16 @@ public class Proxy
             return 0f;
         }
 
-        return Player.m_nview.GetZDO().GetFloat(CooldownEndKey, 0);
+        return GetPlayerZDO().GetFloat(CooldownEndKey, 0);
     }
 
     public virtual void OnRemoved()
     {
         
     }
+
+    // Not Player.m_nview: it is protected, and plugins that copy this source may not publicize the game's assemblies.
+    private ZDO GetPlayerZDO() => Player.GetComponent<ZNetView>().GetZDO();
 
     protected static float GetTime() => (float)ZNet.instance.GetTimeSeconds();
 }

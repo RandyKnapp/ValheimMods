@@ -132,6 +132,7 @@ namespace EpicLoot.src.Magic.MagicItemEffects.Helpers
             }
             else if (magicItem != null)
             {
+                effectValue = magicItem.GetTotalEffectValue(effectType, includeSocketed: true);
                 return magicItem.HasEffect(effectType, includeSocketed: true);
             }
             return false;

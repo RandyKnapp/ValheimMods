@@ -1,4 +1,3 @@
-using System;
 using System.Text;
 
 namespace EpicLoot;
@@ -165,13 +164,7 @@ internal partial class TooltipRenderer
             {
                 if (item.IsSetItem())
                 {
-                    // Vanilla's own set lines are replaced by Epic Loot's set section.
-                    int index = tooltip.IndexOf("\n\n$item_seteffect", StringComparison.InvariantCulture);
-                    if (index >= 0)
-                    {
-                        tooltip = tooltip.Remove(index);
-                    }
-
+                    // In place of vanilla's set lines, which the GetTooltip patch kept vanilla from writing.
                     tooltip += RenderSets(data);
                 }
 
